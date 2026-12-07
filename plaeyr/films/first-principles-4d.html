@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>æ · first principles — a film in 4D (1:1)</title>
+<!-- FrONTERA / PLÆYR · Original procedural cinema · 60 seconds · 1080 square pixels · Canvas2D.
+     Every rendered frame is a function of t. 16 vertices, 32 edges, 24 square faces,
+     six 4D rotation planes, perspective projection and w-hyperplane intersections.
+     No CDN, no external libraries, no loaded geometry. MIT. -->
+<style>
+:root{--s:min(100vw,calc(100dvh - 76px));--act:#ff9d2e}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;color:#cfe3da;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;overflow:hidden}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center}
+#stage{position:relative;width:var(--s);height:var(--s);background:#03050a}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.bar{width:var(--s);display:flex;align-items:center;gap:6px;padding:8px 4px;flex-wrap:nowrap}
+button{background:rgba(255,157,46,.08);border:1px solid rgba(255,157,46,.45);color:var(--act);border-radius:8px;min-height:40px;padding:0 10px;font:700 11px ui-monospace,Menlo,Consolas,monospace;cursor:pointer;white-space:nowrap}
+button:hover{background:rgba(255,157,46,.2)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+input[type=range]{flex:1;min-width:40px;accent-color:var(--act);min-height:40px}
+#tc{font-size:11px;color:#8aa39a;min-width:78px;text-align:right}
+#toast{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#fff;color:#04140f;font-weight:700;font-size:12px;padding:7px 14px;border-radius:99px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+#toast.on{opacity:1}
+#back{position:absolute;left:14px;bottom:14px;color:#b6d288;font-size:12px;text-decoration:none;z-index:2}
+@media(max-width:520px){button{padding:0 7px;font-size:10px}}
+</style></head><body>
+<div id="stage"><canvas id="gl"></canvas><canvas id="hud"></canvas><a id="back" href="../index.html" aria-label="Back to PLÆYR">← PLÆYR</a></div>
+<div class="bar"><button id="play" aria-label="Play or pause">❚❚</button><input id="scrub" type="range" min="0" max="60" step="0.01" value="0" aria-label="Scrub time"><span id="tc">00:00 / 01:00</span><button id="snd" aria-pressed="false">♪ OFF</button><button id="rec">● REC</button><button id="png">↓ PNG</button><button id="html">↓ HTML</button></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p>This film needs JavaScript.</p></noscript>
+<script>
+(()=>{'use strict';
+const $=id=>document.getElementById(id),RES=1080,DUR=60;
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),lerp=(a,b,t)=>a+(b-a)*t;
+const ss=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
+const gl=$('gl'),hud=$('hud'),ctx=gl.getContext('2d'),hctx=hud.getContext('2d');
+gl.width=gl.height=hud.width=hud.height=RES;
+if(!ctx||!hctx){$('toast').textContent='Canvas2D unavailable';return;}
+const FL=RES/(2*Math.tan(40*Math.PI/360));
+const norm=a=>{const s=Math.hypot(...a)||1;return a.map(v=>v/s);};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const AX=[[1,.62,.18],[0,1,.62],[.2,.85,1],[1,.35,.85]],AXHEX=['#ff9d2e','#00ff9d','#35d8ff','#ff59d8'];
+const S0=.75,D4=4.5,hOf=t=>[ss(6.4,10.4,t),ss(13.4,17.4,t),ss(20.4,24.4,t),ss(28.4,32.4,t)].map(p=>p*S0);
+const planes=[[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]],rates=[.13,.09,.31,.11,.23,.17];
+const rotationTime=t=>t<31?0:t<33?(t-31)*(t-31)/4:1+(t-33);
+function rot4(p,t){const g=rotationTime(t);for(let k=0;k<6;k++){const [a,b]=planes[k],v=rates[k]*g,c=Math.cos(v),s=Math.sin(v),x=p[a]*c-p[b]*s,y=p[a]*s+p[b]*c;p[a]=x;p[b]=y;}return p;}
+const FACES=[];for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){const axes=[0,1,2,3].filter(a=>a!==i&&a!==j);for(let m=0;m<4;m++){const base=((m&1)?1<<axes[0]:0)|((m&2)?1<<axes[1]:0);FACES.push([[base,base|(1<<i)],[base,base|(1<<j)],[base|(1<<i),base|(1<<i)|(1<<j)],[base|(1<<j),base|(1<<i)|(1<<j)]]);}}
+const slice=t=>ss(38,40,t)*(1-ss(45.5,47,t)),cut=t=>1.55*Math.sin((t-38)*.7);
+const R=Array.from({length:16},()=>[0,0,0,0]),P3=Array.from({length:16},()=>[0,0,0]),S2=Array.from({length:16},()=>[0,0,0]),PF=new Array(16).fill(0);
+const dust=(()=>{let a=1517;const rnd=()=>{a=(a+0x6d2b79f5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};const p=[];for(let i=0;i<260;i++){let u=rnd()*2-1,th=rnd()*Math.PI*2,r=10+rnd()*6,k=Math.sqrt(1-u*u);p.push([r*k*Math.cos(th),r*u,r*k*Math.sin(th)]);}return p;})();
+function line(a,b,rgb,brightness,width,depth){if(brightness<=.003||depth<=.1)return;const px=Math.max(.6,2*width*FL/depth),color='rgba('+rgb.map(v=>v*255|0).join(',')+','+Math.min(1,brightness).toFixed(3)+')';ctx.strokeStyle=color;ctx.globalAlpha=.16;ctx.lineWidth=px*3.2;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.globalAlpha=1;ctx.lineWidth=px;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+function dot(p,rgb,br,r,d){if(br<=.003||d<=.1)return;let px=Math.max(.5,r*FL/d);ctx.fillStyle='rgba('+rgb.map(x=>x*255|0).join(',')+','+Math.min(1,br*.3).toFixed(3)+')';ctx.beginPath();ctx.arc(p[0],p[1],px*3.4,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba('+rgb.map(x=>x*255|0).join(',')+','+Math.min(1,br).toFixed(3)+')';ctx.beginPath();ctx.arc(p[0],p[1],px,0,Math.PI*2);ctx.fill();}
+function drawGeometry(t){
+ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle='#03050a';ctx.fillRect(0,0,RES,RES);ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+const h=hOf(t),f=h.map(x=>clamp(x/S0*6,0,1)),alpha=ss(.8,1.8,t)*(1-ss(54.8,56.4,t)),sl=slice(t),shadow=lerp(1,.42,sl);
+for(let v=0;v<16;v++){const p=[(v&1)?h[0]:-h[0],(v&2)?h[1]:-h[1],(v&4)?h[2]:-h[2],(v&8)?h[3]:-h[3]];rot4(p,t);R[v]=p;const fw=D4/(D4-p[3]);P3[v]=[p[0]*fw,p[1]*fw,p[2]*fw];let q=1;for(let j=0;j<4;j++)if((v>>j)&1)q*=f[j];PF[v]=q;}
+const H=x=>x<=0?0:x<4?4*((x/4)**3-(x/4)**4/2):x-2;
+const az=.17*H(t-20),el=.38*ss(20,26,t)+.12*Math.sin(t*.2)*ss(30,34,t),r=lerp(5.6,8.8,ss(26,32,t))+1.5*ss(54,60,t);
+const cp=[r*Math.sin(az)*Math.cos(el),r*Math.sin(el),r*Math.cos(az)*Math.cos(el)],fwd=norm(cp.map(v=>-v)),right=norm(cross(fwd,[0,1,0])),up=cross(right,fwd);
+const project=p=>{const dx=p[0]-cp[0],dy=p[1]-cp[1],dz=p[2]-cp[2],d=dx*fwd[0]+dy*fwd[1]+dz*fwd[2];return [RES/2+FL*(dx*right[0]+dy*right[1]+dz*right[2])/d,RES/2-FL*(dx*up[0]+dy*up[1]+dz*up[2])/d,d];};
+for(let v=0;v<16;v++)S2[v]=project(P3[v]);
+if(alpha>.01){const a=t*.012,cc=Math.cos(a),sc=Math.sin(a);for(const q of dust){const x=q[0]*cc+q[2]*sc,z=-q[0]*sc+q[2]*cc,p=project([x,q[1],z]);if(p[2]<=0)continue;ctx.fillStyle='rgba(111,183,201,'+(.25*alpha).toFixed(3)+')';ctx.beginPath();ctx.arc(p[0],p[1],Math.max(.5,.06*FL/p[2]),0,Math.PI*2);ctx.fill();}}
+const items=[],depth=w=>.6+.4*clamp((w+1.5)/3,0,1);
+for(let a=0;a<4;a++)for(let v=0;v<16;v++)if(!((v>>a)&1)){const u=v|(1<<a),wm=(R[v][3]+R[u][3])/2;items.push({k:0,a:S2[v],b:S2[u],d:(S2[v][2]+S2[u][2])/2,color:AX[a],br:PF[v]*f[a]*alpha*shadow*depth(wm),w:.017});}
+for(let v=0;v<16;v++)items.push({k:1,a:S2[v],d:S2[v][2],color:[1,1,1],br:PF[v]*alpha*shadow*depth(R[v][3]),w:.05*(.8+.4*depth(R[v][3]))});
+if(sl>.003){const c=cut(t);for(const face of FACES){const pts=[];for(const [a,b] of face){const wa=R[a][3],wb=R[b][3];if((wa-c)*(wb-c)<0){const k=(c-wa)/(wb-wa);pts.push([lerp(R[a][0],R[b][0],k),lerp(R[a][1],R[b][1],k),lerp(R[a][2],R[b][2],k)]);}}if(pts.length===2){const a=project(pts[0]),b=project(pts[1]);items.push({k:2,a,b,d:(a[2]+b[2])/2,color:[1,.93,.7],br:sl*alpha,w:.024});}}}
+items.sort((a,b)=>b.d-a.d);for(const it of items){if(it.k===1)dot(it.a,it.color,it.br,it.w,it.d);else line(it.a,it.b,it.color,it.br,it.w,it.d);}
+ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+}
+const SERIF='"Iowan Old Style","Palatino Linotype",Georgia,serif',MONO='ui-monospace,"SF Mono",Menlo,Consolas,monospace';
+const CAPS=[
+[.8,5.6,'A point.','Position. Nothing else. 0D.'],
+[6.4,12.6,'Move it.','A path of points is a line. 2 points, 1 edge. 1D.'],
+[13.4,19.6,'Move the line.','Sideways, once. 4 points, 4 edges, 1 square. 2D.'],
+[20.4,27.6,'Move the square.','Out of its plane. 8 · 12 · 6 · 1 cube. 3D.'],
+[28.4,33,'Move the cube.','Along a fourth axis. 16 · 32 · 24 · 8 · 1 tesseract. 4D.'],
+[33.6,37.8,'Rotation turns a plane, not an axis.','Six planes: xy  xz  xw  yz  yw  zw.'],
+[38.4,45.4,'A 3D being would meet it as slices.','Shapes that change as it passes.'],
+[47.4,54.6,'What you see is a shadow.','4D → 3D → 2D. Nothing added. Only dimensions.']
+];
+const tag=t=>t<6.4?'æ://0d':t<13.4?'æ://1d':t<20.4?'æ://2d':t<28.4?'æ://3d':t<33.4?'æ://4d':t<38?'æ://4d/rotate':t<47?'æ://4d/slice':t<56?'æ://4d/shadow':'æ://end';
+const binom=(n,k)=>{let r=1;for(let i=1;i<=k;i++)r=r*(n-k+i)/i;return Math.round(r);};
+const single=['point','edge','square','cube','tesseract'],plural=['points','edges','squares','cubes','tesseracts'];
+function drawHUD(t){
+const c=hctx,W=RES;c.clearRect(0,0,W,W);const h=hOf(t),alpha=ss(.8,1.8,t)*(1-ss(54.8,56.4,t)),n=h.filter(x=>x>S0*.5).length;
+c.textBaseline='alphabetic';c.textAlign='left';c.font='600 26px '+MONO;c.fillStyle='rgba(0,255,157,'+(.85*alpha)+')';c.fillText('>_'+tag(t),44,64);
+c.textAlign='right';c.font='700 26px '+MONO;['w','z','y','x'].forEach((l,i)=>{const j=3-i;c.fillStyle=AXHEX[j];c.globalAlpha=(.18+.82*clamp(h[j]/S0*6,0,1))*alpha;c.fillText(l,W-44-i*36,64);});c.globalAlpha=1;
+const ta=ss(.3,1.2,t)*(1-ss(3.6,5,t));if(ta>.01){c.textAlign='center';c.fillStyle='rgba(238,242,247,'+ta+')';c.font='600 66px '+SERIF;c.fillText('FIRST PRINCIPLES',W/2,330);c.fillStyle='rgba(138,163,154,'+ta+')';c.font='24px '+MONO;c.fillText('a film in four dimensions · 1:1',W/2,376);}
+c.textAlign='center';CAPS.forEach(cp=>{const a=ss(cp[0],cp[0]+.6,t)*(1-ss(cp[1]-.6,cp[1],t));if(a<.01)return;c.save();c.shadowColor='rgba(0,0,0,.8)';c.shadowBlur=16;c.fillStyle='rgba(238,242,247,'+a+')';c.font='italic 600 46px '+SERIF;c.fillText(cp[2],W/2,930+(1-a)*10,1000);c.fillStyle='rgba(255,157,46,'+a+')';c.font='23px '+MONO;c.fillText(cp[3],W/2,982,1000);c.restore();});
+if(alpha>.01&&t>1.4){const parts=[];for(let k=0;k<=n;k++){const v=binom(n,k)*Math.pow(2,n-k);parts.push(v+' '+(v===1?single[k]:plural[k]));}c.fillStyle='rgba(185,208,198,'+(.9*alpha)+')';c.font='21px '+MONO;c.fillText(parts.join('  ·  '),W/2,1034,1000);c.fillStyle='rgba(138,163,154,'+(.8*alpha)+')';c.font='15px '+MONO;c.fillText('k-faces of the n-cube = C(n,k) · 2^(n−k)     n = '+n,W/2,1060);}
+const sl=slice(t);if(sl>.01){const x=W-56,y0=250,y1=790,cw=cut(t),ym=(y0+y1)/2-cw/1.8*(y1-y0)/2;c.globalAlpha=sl;c.strokeStyle='rgba(255,89,216,.7)';c.lineWidth=2;c.beginPath();c.moveTo(x,y0);c.lineTo(x,y1);c.stroke();c.fillStyle='#ffe9b0';c.beginPath();c.moveTo(x-18,ym);c.lineTo(x-4,ym-8);c.lineTo(x-4,ym+8);c.closePath();c.fill();c.textAlign='right';c.font='700 22px '+MONO;c.fillStyle='#ff59d8';c.fillText('w',x+6,y0-18);c.fillStyle='#ffe9b0';c.font='16px '+MONO;c.fillText('w = '+(cw>=0?'+':'−')+Math.abs(cw).toFixed(2),x+14,y1+30);c.globalAlpha=1;}
+const ea=ss(56,57,t)*(1-ss(59.4,60,t));if(ea>.01){c.textAlign='center';c.save();c.shadowColor='rgba(0,255,157,.5)';c.shadowBlur=40;c.fillStyle='rgba(238,242,247,'+ea+')';c.font='300 330px '+SERIF;c.fillText('æ',W/2,560);c.restore();c.font='italic 40px '+SERIF;c.fillText('Every dimension is one more freedom to move.',W/2,720,1000);c.font='24px '+MONO;c.fillStyle='rgba(212,175,55,'+ea+')';c.fillText('Human decides. Agents act.',W/2,790);c.fillStyle='rgba(138,163,154,'+ea+')';c.font='20px '+MONO;c.fillText('>_æææ://  ·  open source  ·  remix it',W/2,1000);}
+}
+let AC=null,audioOn=false,AUD=null;const PSTART=[1.2,6.4,13.4,20.4,28.4];
+function audioInit(){const X=window.AudioContext||window.webkitAudioContext;if(!X)return false;AC=new X();const master=AC.createGain();master.gain.value=0;const dest=AC.createMediaStreamDestination();master.connect(AC.destination);master.connect(dest);const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1200;lp.connect(master);const parts=[1,2,3,4,5].map(k=>{const o=AC.createOscillator();o.type='sine';o.frequency.value=110*k;const g=AC.createGain();g.gain.value=0;o.connect(g);g.connect(lp);o.start();return g;});const so=AC.createOscillator();so.type='triangle';so.frequency.value=440;const sg=AC.createGain();sg.gain.value=0;so.connect(sg);sg.connect(lp);so.start();AUD={master,parts,sg,so,lp,dest};return true;}
+function audioTick(t,live){if(!AC||!audioOn)return;const n=AC.currentTime;AUD.master.gain.setTargetAtTime(live?.5*ss(.3,2,t)*(1-ss(58,60,t)):0,n,.15);AUD.parts.forEach((g,k)=>g.gain.setTargetAtTime(.5/(k+1)*ss(PSTART[k],PSTART[k]+3,t),n,.2));AUD.so.frequency.setTargetAtTime(440*Math.pow(2,cut(t)*.5),n,.1);AUD.sg.gain.setTargetAtTime(.18*slice(t),n,.1);AUD.lp.frequency.setTargetAtTime(900+1600*ss(30,45,t),n,.3);}
+function sound(){if(!AC&&!audioInit()){toast('Audio unavailable');return;}audioOn=!audioOn;AC.resume();if(!audioOn)AUD.master.gain.setTargetAtTime(0,AC.currentTime,.1);$('snd').textContent=audioOn?'♪ ON':'♪ OFF';$('snd').setAttribute('aria-pressed',String(audioOn));}
+let T=0,playing=true,scrubbing=false,last=performance.now(),rec=null;
+const reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;if(reduced){T=34;playing=false;$('play').textContent='▶';}
+const rc=document.createElement('canvas');rc.width=rc.height=RES;const rctx=rc.getContext('2d');
+let toastTimer;function toast(m){const el=$('toast');el.textContent=m;el.classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('on'),1600);}
+function fmt(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');}
+function download(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+function setPlay(v){playing=v;$('play').textContent=v?'❚❚':'▶';last=performance.now();}
+function loop(now){const dt=Math.min(Math.max(0,(now-last)/1000),.1);last=now;if(playing&&!scrubbing){T+=dt;if(T>=DUR){if(rec){stopRec();T=DUR-.001;setPlay(false);}else T=0;}}drawGeometry(T);drawHUD(T);if(rec){rctx.clearRect(0,0,RES,RES);rctx.drawImage(gl,0,0);rctx.drawImage(hud,0,0);}if(!scrubbing)$('scrub').value=T;$('tc').textContent=fmt(T)+' / '+fmt(DUR);audioTick(T,playing&&!scrubbing);requestAnimationFrame(loop);}
+function stopRec(){if(rec&&rec.state!=='inactive')rec.stop();}
+function startRec(){if(rec){stopRec();return;}if(!window.MediaRecorder||!rc.captureStream){toast('Recording unsupported in this browser');return;}if(!AC)audioInit();if(AC&&!audioOn){audioOn=true;AC.resume();$('snd').textContent='♪ ON';$('snd').setAttribute('aria-pressed','true');}const stream=rc.captureStream(30);if(AUD)AUD.dest.stream.getAudioTracks().forEach(track=>stream.addTrack(track));const formats=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'];const type=formats.find(m=>MediaRecorder.isTypeSupported(m));let mr;try{mr=new MediaRecorder(stream,type?{mimeType:type,videoBitsPerSecond:12000000}:{videoBitsPerSecond:12000000});}catch(e){toast('Recorder unavailable');stream.getTracks().forEach(x=>x.stop());return;}const chunks=[];mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);mr.onstop=()=>{const ct=mr.mimeType||type||'video/webm';download('ae-first-principles-4d-1x1.'+(ct.includes('mp4')?'mp4':'webm'),new Blob(chunks,{type:ct}));stream.getTracks().forEach(x=>x.stop());rec=null;$('rec').textContent='● REC';};T=0;setPlay(true);mr.start();rec=mr;$('rec').textContent='■ recording';}
+async function htmlExport(){let src=null;try{if(/^https?:$/.test(location.protocol)){const r=await fetch(location.href);if(r.ok)src=await r.text();}}catch(e){}if(!src){const cl=document.documentElement.cloneNode(true);cl.querySelectorAll('canvas').forEach(x=>{x.removeAttribute('width');x.removeAttribute('height');x.removeAttribute('style');});const update=(s,t)=>{const e=cl.querySelector(s);if(e)e.textContent=t;};update('#play','❚❚');update('#snd','♪ OFF');update('#rec','● REC');update('#tc','00:00 / 01:00');update('#toast','');const sc=cl.querySelector('#scrub');if(sc)sc.setAttribute('value','0');src='<!DOCTYPE html>\n'+cl.outerHTML;}download('ae-first-principles-4d.html',new Blob([src],{type:'text/html'}));toast('HTML saved');}
+function exportPng(){rctx.clearRect(0,0,RES,RES);rctx.drawImage(gl,0,0);rctx.drawImage(hud,0,0);rc.toBlob(b=>b?download('ae-first-principles-'+fmt(T).replace(':','m')+'s.png',b):toast('PNG unavailable'),'image/png');}
+$('play').onclick=()=>setPlay(!playing);$('snd').onclick=sound;$('rec').onclick=startRec;$('png').onclick=exportPng;$('html').onclick=htmlExport;
+$('scrub').addEventListener('input',()=>{scrubbing=true;T=parseFloat($('scrub').value);});['change','pointerup','touchend'].forEach(e=>$('scrub').addEventListener(e,()=>{scrubbing=false;last=performance.now();}));
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.code==='Space'){e.preventDefault();setPlay(!playing);}if(e.code==='ArrowRight')T=Math.min(DUR-.01,T+1);if(e.code==='ArrowLeft')T=Math.max(0,T-1);});
+requestAnimationFrame(loop);
+})();
+</script></body></html>
