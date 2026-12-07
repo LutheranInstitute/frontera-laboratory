@@ -6,6 +6,10 @@
 
 An open-source human-first Rust/WASM policy laboratory for bounded agent fleets, initiated for the Latin American Lutheran Institute. The visible cockpit is a mobile-first experimental viewport—not a remote agent dispatcher.
 
+## 🎬 PLÆYR · in-repository cinematic viewport
+
+[Open the PLÆYR HTML source](plaeyr/index.html) or save its **Raw** contents and open locally in a browser. The self-contained 9:16 player has five original animated chapters, play/pause/scrub/fullscreen controls and playback for user-selected local video files. It performs no uploads, model inference, fleet dispatch, or external media fetching. GitHub's file viewer displays source rather than executing HTML; GitHub Pages is not claimed active.
+
 ## Start here
 
 Open `index.html` in a browser. Simulate twelve agent slots through **review → local approval → queue → tick → Witness export**. Only three simulated workers run at once. The browser uses JavaScript; Rust/WASM is source-only until compiled.
