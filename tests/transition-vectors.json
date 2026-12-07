@@ -1,0 +1,63 @@
+{
+  "schema": "frontera.test-vectors.v0.1",
+  "states": {
+    "0": "vacant",
+    "1": "proposed",
+    "2": "reviewed",
+    "3": "locally-approved",
+    "4": "queued",
+    "5": "simulated-running",
+    "6": "completed",
+    "8": "cancelled"
+  },
+  "cases": [
+    {
+      "name": "approval-gate",
+      "actions": [
+        [
+          "propose",
+          0,
+          2
+        ],
+        [
+          "queue",
+          0
+        ]
+      ],
+      "expected": [
+        1,
+        0
+      ]
+    },
+    {
+      "name": "three-worker-cap",
+      "actions": [
+        [
+          "propose-and-review-and-approve-and-queue",
+          "all",
+          2
+        ],
+        [
+          "tick"
+        ]
+      ],
+      "expectedActive": 3
+    },
+    {
+      "name": "cancel-proposal",
+      "actions": [
+        [
+          "propose",
+          0,
+          1
+        ],
+        [
+          "cancel",
+          0
+        ]
+      ],
+      "expectedState": 8
+    }
+  ],
+  "note": "Descriptive vectors; runner pending. Not proof of native/wasm parity."
+}
